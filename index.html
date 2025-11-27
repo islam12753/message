@@ -1,0 +1,91 @@
+import telebot
+from telebot import types
+import json
+import random
+
+TOKEN = "7823963404:AAGRQqZQFq2SXRUImlPDXcOt5mcDCCBNd4w"
+ADMIN_ID = 7378655156
+bot = telebot.TeleBot(TOKEN)
+
+try:
+    with open("data.json", "r") as f:
+        data = json.load(f)
+except:
+    data = {"tasks": [], "ads": [], "users": {}}
+
+def save_data():
+    with open("data.json", "w") as f:
+        json.dump(data, f, indent=4)
+
+@bot.message_handler(commands=['start'])
+def start(message):
+    user_id = str(message.from_user.id)
+    if user_id not in data["users"]:
+        data["users"][user_id] = {"tasks_done": [], "coins": 0}
+        save_data()
+    bot.send_message(message.chat.id, f"Hello {message.from_user.first_name}! Welcome to the Daily Task Bot.\nUse /tasks to see tasks.")
+
+@bot.message_handler(commands=['tasks'])
+def daily_tasks(message):
+    user_id = str(message.from_user.id)
+    msg = "📋 Today's Tasks:\n"
+    for task in data["tasks"]:
+        done = "✅" if task["id"] in data["users"][user_id]["tasks_done"] else "❌"
+        msg += f"{task['id']}. {task['description']} - Reward: {task['reward']} {done}\n"
+    bot.send_message(message.chat.id, msg)
+
+@bot.message_handler(commands=['done'])
+def complete_task(message):
+    user_id = str(message.from_user.id)
+    try:
+        task_id = int(message.text.split()[1])
+        if task_id not in [t["id"] for t in data["tasks"]]:
+            bot.reply_to(message, "Invalid Task ID.")
+            return
+        if task_id in data["users"][user_id]["tasks_done"]:
+            bot.reply_to(message, "You already completed this task.")
+            return
+        data["users"][user_id]["tasks_done"].append(task_id)
+        save_data()
+
+        ad_text = random.choice(data["ads"]) if data["ads"] else "Check our sponsor!"
+        ad_url = "https://libtl.com/sdk.html?zone=10238840"
+
+        markup = types.InlineKeyboardMarkup()
+        btn = types.InlineKeyboardButton("View Ad & Earn 0.5 Coins", url=ad_url)
+        markup.add(btn)
+
+        data["users"][user_id]["coins"] += 0.5
+        save_data()
+
+        bot.send_message(message.chat.id, ad_text + "\n\n💰 You earned 0.5 Coins!", reply_markup=markup)
+
+    except:
+        bot.reply_to(message, "Usage: /done TASK_ID")
+
+@bot.message_handler(commands=['addtask', 'addad'])
+def admin_commands(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    cmd, *args = message.text.split(" ", 1)
+    if cmd == "/addtask" and args:
+        new_id = max([t["id"] for t in data["tasks"]], default=0) + 1
+        desc_reward = args[0].split("|")
+        if len(desc_reward) != 2:
+            bot.reply_to(message, "Usage: /addtask Task Description | Reward")
+            return
+        data["tasks"].append({"id": new_id, "description": desc_reward[0].strip(), "reward": int(desc_reward[1].strip())})
+        save_data()
+        bot.reply_to(message, "Task added successfully!")
+    elif cmd == "/addad" and args:
+        data["ads"].append(args[0])
+        save_data()
+        bot.reply_to(message, "Ad added successfully!")
+
+@bot.message_handler(commands=['balance'])
+def balance(message):
+    user_id = str(message.from_user.id)
+    coins = data["users"].get(user_id, {}).get("coins", 0)
+    bot.send_message(message.chat.id, f"💰 Your Coins: {coins}")
+
+bot.infinity_polling()
